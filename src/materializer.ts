@@ -13,13 +13,13 @@ import {
   selectProjectProfiles
 } from './renderer';
 
-const GENERATED_IGNORE_LINES = [
-  '# Claude Config Manager local personal files',
+const GENERATED_IGNORE_ENTRIES = [
   'CLAUDE.local.md',
   '.claude/settings.local.json',
-  '.claude/.local/',
-  ''
+  '.claude/.local/'
 ];
+
+const CCM_MARKER = '# Claude Config Manager local files';
 
 export async function materialize(config: ClaudeConfigSource): Promise<MaterializeResult> {
   const workspace = await getWorkspaceInfo();
@@ -59,9 +59,15 @@ export async function materialize(config: ClaudeConfigSource): Promise<Materiali
     generatedFiles.push(settingsLocalPath);
   }
 
+  // 优先写 .gitignore（缺哪个补哪个）
+  const gitignorePath = path.join(workspace.rootPath, '.gitignore');
+  await appendLinesIfMissing(gitignorePath, GENERATED_IGNORE_ENTRIES, CCM_MARKER);
+  generatedFiles.push(gitignorePath);
+
+  // 同时写 .git/info/exclude 作为双重保障
   if (config.writeGitInfoExclude) {
     const gitExcludePath = path.join(workspace.rootPath, '.git', 'info', 'exclude');
-    await appendLinesIfMissing(gitExcludePath, GENERATED_IGNORE_LINES);
+    await appendLinesIfMissing(gitExcludePath, GENERATED_IGNORE_ENTRIES, CCM_MARKER);
     generatedFiles.push(gitExcludePath);
   }
 

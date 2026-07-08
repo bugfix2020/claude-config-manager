@@ -38,21 +38,39 @@ export async function writeJsonFile(filePath: string, value: unknown): Promise<v
   await writeTextFile(filePath, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-export async function appendLinesIfMissing(filePath: string, lines: string[]): Promise<void> {
+export async function appendLinesIfMissing(
+  filePath: string,
+  lines: string[],
+  marker?: string
+): Promise<void> {
   const existing = (await readTextIfExists(filePath)) ?? '';
-  const nextLines: string[] = [];
+  const existingLines = existing.split(/\r?\n/);
 
-  for (const line of lines) {
-    if (!existing.split(/\r?\n/).includes(line)) {
-      nextLines.push(line);
-    }
-  }
+  // 逐行检测，缺哪个补哪个
+  const missing = lines.filter((line) =>
+    !existingLines.some((el) => el.trim() === line)
+  );
 
-  if (nextLines.length === 0) {
+  if (missing.length === 0) {
     return;
   }
 
   await ensureDir(path.dirname(filePath));
-  const prefix = existing.length > 0 && !existing.endsWith('\n') ? '\n' : '';
-  await fs.appendFile(filePath, `${prefix}${nextLines.join('\n')}\n`, 'utf8');
+
+  // 构造追加内容
+  const parts: string[] = [];
+
+  // 需要空行分隔
+  if (existing.length > 0 && !existing.endsWith('\n')) {
+    parts.push('');
+  }
+
+  // 如果有 marker 且文件中还没有该标记，加上标记注释
+  if (marker && !existing.includes(marker)) {
+    parts.push('', marker);
+  }
+
+  parts.push(...missing);
+
+  await fs.appendFile(filePath, parts.join('\n') + '\n', 'utf8');
 }

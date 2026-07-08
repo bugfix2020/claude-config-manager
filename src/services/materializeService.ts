@@ -101,35 +101,60 @@ function renderSettingsLocalJson(hooks: HookItem[]): string {
   return `${JSON.stringify(data, null, 2)}\n`;
 }
 
-async function ensureGitInfoExclude(workspaceRoot: string): Promise<string> {
-  const gitInfoDir = path.join(workspaceRoot, '.git', 'info');
-  const excludeFile = path.join(gitInfoDir, 'exclude');
+const REQUIRED_IGNORE_ENTRIES = [
+  'CLAUDE.local.md',
+  '.claude/settings.local.json',
+  '.claude/.local/'
+];
 
-  try {
-    await fs.mkdir(gitInfoDir, { recursive: true });
-  } catch {
-    return excludeFile;
-  }
+const CCM_MARKER = '# Claude Config Manager local files';
 
+async function appendMissingEntries(filePath: string): Promise<void> {
   let current = '';
   try {
-    current = await fs.readFile(excludeFile, 'utf8');
+    current = await fs.readFile(filePath, 'utf8');
   } catch {
-    current = '';
+    // 文件不存在，后续会创建
   }
 
-  const requiredLines = [
-    'CLAUDE.local.md',
-    '.claude/settings.local.json',
-    '.claude/.local/'
-  ];
+  // 逐行检测，缺哪个补哪个
+  const lines = current.split(/\r?\n/);
+  const missing = REQUIRED_IGNORE_ENTRIES.filter((entry) =>
+    !lines.some((line) => line.trim() === entry)
+  );
 
-  const missing = requiredLines.filter((line) => !current.includes(line));
-  if (missing.length > 0) {
-    const next = `${current.trimEnd()}\n\n# Claude Config Manager local files\n${missing.join('\n')}\n`;
-    await fs.writeFile(excludeFile, next, 'utf8');
+  if (missing.length === 0) {
+    return;
   }
 
+  // 构造追加内容：如果已有内容且末尾没有空行，先加一个空行
+  const needsLeadingNewline = current.length > 0 && !current.endsWith('\n');
+  const block = [
+    ...(needsLeadingNewline ? [''] : []),
+    ...(current.includes(CCM_MARKER) ? [] : ['', CCM_MARKER]),
+    ...missing
+  ].join('\n') + '\n';
+
+  await fs.appendFile(filePath, block, 'utf8');
+  logInfo(`gitignore: added ${missing.length} missing entries to ${filePath}`);
+}
+
+async function ensureGitIgnore(workspaceRoot: string): Promise<string> {
+  const gitignorePath = path.join(workspaceRoot, '.gitignore');
+  await appendMissingEntries(gitignorePath);
+  return gitignorePath;
+}
+
+async function ensureGitInfoExclude(workspaceRoot: string): Promise<string> {
+  const excludeFile = path.join(workspaceRoot, '.git', 'info', 'exclude');
+
+  try {
+    await fs.mkdir(path.join(workspaceRoot, '.git', 'info'), { recursive: true });
+  } catch {
+    // ignore
+  }
+
+  await appendMissingEntries(excludeFile);
   return excludeFile;
 }
 
@@ -152,18 +177,22 @@ export async function materializeLocalClaudeConfig(): Promise<MaterializeResult>
   const instructionsFile = path.join(localDir, 'instructions.md');
   const branchRulesFile = path.join(localDir, 'branch-rules.md');
   const settingsLocal = path.join(claudeDir, 'settings.local.json');
-  const excludeFile = await ensureGitInfoExclude(workspaceRoot);
 
   await fs.writeFile(claudeLocal, renderClaudeLocalMd(), 'utf8');
   await fs.writeFile(instructionsFile, renderInstructionsMarkdown(instructions), 'utf8');
   await fs.writeFile(branchRulesFile, renderBranchRulesMarkdown(branchRules), 'utf8');
   await fs.writeFile(settingsLocal, renderSettingsLocalJson(hooks), 'utf8');
 
+  // 优先写 .gitignore，同时写 .git/info/exclude 作为双重保障
+  const gitignoreFile = await ensureGitIgnore(workspaceRoot);
+  const excludeFile = await ensureGitInfoExclude(workspaceRoot);
+
   const generatedFiles = [
     claudeLocal,
     instructionsFile,
     branchRulesFile,
     settingsLocal,
+    gitignoreFile,
     excludeFile
   ];
 
