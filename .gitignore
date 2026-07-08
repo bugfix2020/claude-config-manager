@@ -1,0 +1,10 @@
+node_modules/
+out/
+webview-dist/
+*.vsix
+.DS_Store
+*.log
+# Claude Config Manager personal files
+CLAUDE.local.md
+.claude/.local/
+.claude/settings.local.json
